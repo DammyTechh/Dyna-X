@@ -65,6 +65,7 @@ import (
 	"github.com/dynalimb/dynax-backend/internal/services/email"
 	"github.com/dynalimb/dynax-backend/internal/services/push"
 	"github.com/dynalimb/dynax-backend/internal/studio"
+	"github.com/dynalimb/dynax-backend/internal/studiousage"
 	"github.com/dynalimb/dynax-backend/pkg/logger"
 )
 
@@ -134,6 +135,16 @@ func main() {
 	svcAI := services.NewAIService(cfg)
 	svcMsg := services.NewMessagingService(cfg, msgRepo, userRepo, notifRepo)
 
+	// ── DynaX Studio usage analytics relay ────────────────────────────────────
+	// Configured entirely from the environment (STUDIO_GA4_MEASUREMENT_ID,
+	// STUDIO_GA4_API_SECRET, STUDIO_ANALYTICS_HMAC_KEY), like the sibling
+	// studio/scanner packages. If any value is missing or malformed the relay
+	// answers 503 ANALYTICS_NOT_CONFIGURED and the desktop app keeps its queue,
+	// so a misconfiguration never silently drops exports. The startup line
+	// below reports relay_enabled=true/false — check it after a deploy.
+	studioUsageH := studiousage.NewHandler(studiousage.ConfigFromEnv())
+	studioUsageH.LogStatus()
+
 	// ── Handlers ──────────────────────────────────────────────────────────────
 	handlers := &server.Handlers{
 		Auth:          authH.NewHandler(svcAuth),
@@ -148,6 +159,7 @@ func main() {
 		Calls:         callsH.NewHandler(svcNotif),
 		RehabCredit:   rehabH.NewHandler(svcRehab),
 		Studio:        studio.NewHandler(pool),
+		StudioUsage:   studioUsageH,
 		Scanner:       scanner.NewHandler(pool),
 	}
 

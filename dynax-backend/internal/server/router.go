@@ -24,6 +24,7 @@ import (
 	"github.com/dynalimb/dynax-backend/internal/models"
 	"github.com/dynalimb/dynax-backend/internal/scanner"
 	"github.com/dynalimb/dynax-backend/internal/studio"
+	"github.com/dynalimb/dynax-backend/internal/studiousage"
 
 	swaggerDocs "github.com/dynalimb/dynax-backend/docs/swagger" // swagger docs
 )
@@ -42,6 +43,7 @@ type Handlers struct {
 	Calls         *callsH.Handler
 	RehabCredit   *rehabH.Handler
 	Studio        *studio.Handler
+	StudioUsage   *studiousage.Handler
 	Scanner       *scanner.Handler
 }
 
@@ -158,6 +160,17 @@ func NewRouter(cfg *config.Config, jwtMgr *auth.Manager, h *Handlers) *gin.Engin
 			rehab.GET("/plans", h.RehabCredit.ListPlans)
 			rehab.GET("/plans/:plan_id", h.RehabCredit.GetPlan)
 			rehab.POST("/sessions/:release_id/confirm", h.RehabCredit.ConfirmSession)
+		}
+
+		// ── DynaX Studio usage analytics (admin + professionals) ──────────────
+		// The desktop app relays consented export events here with the
+		// clinician's normal platform access token. Separate from the
+		// ingestion-token telemetry on POST /events above: this one is
+		// account-scoped and forwards a pseudonymous user id to GA4.
+		studioUsage := protected.Group("/studio/usage")
+		studioUsage.Use(middleware.RequireAdminOrProfessional())
+		{
+			studioUsage.POST("/events", h.StudioUsage.Ingest)
 		}
 
 		// ── DynaX Studio administration (admin only) ──────────────────────────
@@ -334,6 +347,11 @@ func NewRouter(cfg *config.Config, jwtMgr *auth.Manager, h *Handlers) *gin.Engin
 
 			// Assignment
 			admin.POST("/assign", h.Admin.AssignProfessional)
+
+			// Studio analytics — derive the GA4 pseudonym for one account so
+			// staff can find that account in GA4 User Explorer. Pure
+			// computation; touches no database and reveals no account data.
+			admin.GET("/studio-analytics/user-id/:account_id", h.StudioUsage.AdminPseudonym)
 
 			// Rehab Credit — every money-touching action is admin-mediated,
 			// since Mediloan has no API and an admin transcribes its report.
