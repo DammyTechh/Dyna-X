@@ -1,4 +1,7 @@
 /** @type {import('next').NextConfig} */
+// Trivial touch to force a fresh Vercel build/edge-config push after adding
+// the ai.dynax.app domain — its rewrite was present and correct in a local
+// build's routes-manifest.json but wasn't matching on the deployed edge.
 const nextConfig = {
   reactStrictMode: true,
   // The app type-checks clean locally; these guards stop a deployment from
@@ -20,6 +23,13 @@ const nextConfig = {
     config.resolve.alias = { ...config.resolve.alias };
     // Support WASM (used by some 3D operations / loaders)
     config.experiments = { ...config.experiments, asyncWebAssembly: true };
+    // The insole generator (src/app/ai) bundles OpenSCAD/BOSL2 source and
+    // license text as raw strings — Vite's `?raw` import has no webpack
+    // equivalent, so these extensions get emitted as source text instead.
+    config.module.rules.push({
+      test: /\.(scad|txt)$/i,
+      type: 'asset/source',
+    });
     return config;
   },
   async rewrites() {
@@ -49,9 +59,36 @@ const nextConfig = {
           destination: '/dashboard/patient',
         },
         {
+          // Authenticated physiotherapist → straight to the dashboard.
+          source: '/',
+          has: [
+            { type: 'host', value: 'physio.dynax.app' },
+            { type: 'cookie', key: 'dynax_role', value: 'physiotherapist' },
+          ],
+          destination: '/dashboard/professional',
+        },
+        {
+          // Unauthenticated (or non-physiotherapist) → the physiotherapy login page.
           source: '/',
           has: [{ type: 'host', value: 'physio.dynax.app' }],
           destination: '/physiotherapy',
+        },
+        {
+          // studio.dynax.app opens the DynaX Studio download page.
+          source: '/',
+          has: [{ type: 'host', value: 'studio.dynax.app' }],
+          destination: '/studio',
+        },
+        {
+          // ai.dynax.app opens the insole generator conversation UI.
+          source: '/',
+          has: [{ type: 'host', value: 'ai.dynax.app' }],
+          destination: '/ai',
+        },
+        {
+          source: '/:path*',
+          has: [{ type: 'host', value: 'ai.dynax.app' }],
+          destination: '/ai/:path*',
         },
       ],
       afterFiles: [],

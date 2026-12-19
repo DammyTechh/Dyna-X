@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { HelpCircle, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/store/auth';
+import { useMarkTourSeen } from '@/hooks/useApi';
 
 export type TourRole = 'professional' | 'patient' | 'scanner';
 
@@ -46,10 +48,6 @@ const PAD = 8; // breathing room around the highlighted element
 const CARD_W = 300;
 const GAP = 14; // space between cutout and tooltip
 
-function storageKey(role: TourRole) {
-  return `dynax-tour-${role}-completed`;
-}
-
 function findTarget(name: string): HTMLElement | null {
   // The sidebar renders twice (desktop + mobile drawer), so take the first
   // match that is actually laid out — a display:none copy has a zero-size box
@@ -72,10 +70,18 @@ function measure(el: HTMLElement): Rect {
  * data-tour attribute — it never renders or restructures nav itself, so a
  * step whose target isn't on the current page is simply skipped.
  *
- * Auto-runs once per role (localStorage), and can be replayed any time from the
- * floating "?" button.
+ * Auto-runs once per account: gated on the authenticated user's
+ * `tour_seen_at` (server-side, set via /auth/tour-seen on finish/skip), not
+ * localStorage — a per-browser flag can't tell a genuinely new signup apart
+ * from an existing user opening the app in a fresh browser or on a new
+ * device. Migration 027_tour_seen.sql backfills every pre-existing account
+ * with tour_seen_at already set, so only accounts created after that
+ * migration (tour_seen_at NULL) are eligible for the auto-run. Can still be
+ * replayed any time from the floating "?" button regardless of seen status.
  */
 export default function WalkthroughTour({ role }: { role: TourRole }) {
+  const { user } = useAuthStore();
+  const { mutate: markSeen } = useMarkTourSeen();
   const [running, setRunning] = useState(false);
   const [steps, setSteps] = useState<TourStep[]>([]);
   const [index, setIndex] = useState(0);
@@ -93,25 +99,15 @@ export default function WalkthroughTour({ role }: { role: TourRole }) {
   const finish = useCallback(() => {
     setRunning(false);
     setRect(null);
-    try {
-      window.localStorage.setItem(storageKey(role), String(Date.now()));
-    } catch {
-      /* storage blocked — the tour will simply offer itself again */
-    }
-  }, [role]);
+    markSeen();
+  }, [markSeen]);
 
   // Auto-start on first visit, a beat after the dashboard has settled.
   useEffect(() => {
-    let seen = true;
-    try {
-      seen = Boolean(window.localStorage.getItem(storageKey(role)));
-    } catch {
-      seen = true; // can't tell — don't ambush the user
-    }
-    if (seen) return;
+    if (!user || user.tour_seen_at) return;
     const t = window.setTimeout(start, 1000);
     return () => window.clearTimeout(t);
-  }, [role, start]);
+  }, [user, start]);
 
   // Track the current target's position (scroll, resize, sidebar collapse).
   useLayoutEffect(() => {

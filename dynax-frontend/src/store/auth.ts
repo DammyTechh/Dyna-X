@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { ensureFreshSession, tokenStore } from '@/lib/api';
+import { ensureFreshSession } from '@/lib/api';
 import { authService } from '@/lib/auth';
-import { User, UserRole, ProfessionalProfile, PatientProfile } from '@/types';
+import { User, ProfessionalProfile, PatientProfile } from '@/types';
 
 interface AuthState {
   user: User | null;
@@ -55,16 +55,7 @@ export const useAuthStore = create<AuthState>()(
           if (!get().user) {
             try {
               const me = await authService.me();
-              set({
-                user: {
-                  id: me.user_id,
-                  email: me.email,
-                  role: (me.role || tokenStore.getRole() || 'patient') as UserRole,
-                  is_active: true,
-                  created_at: '',
-                  updated_at: '',
-                },
-              });
+              set({ user: me });
             } catch {
               // Token is valid; the profile can be filled in by page queries.
             }

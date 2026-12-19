@@ -19,6 +19,10 @@ export interface User {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  /** Set once the account has completed (or been backfilled past) the
+   *  first-run guided tour. Absent/null means the walkthrough is still
+   *  eligible to auto-run for this account. */
+  tour_seen_at?: string | null;
 }
 
 export interface AuthTokens {
@@ -218,6 +222,85 @@ export interface DeviceMeasurement {
   model_3d_url?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type FabricationStatus = 'queued' | 'processing' | 'ready' | 'failed';
+
+export interface BackSlabsMeasurements {
+  hip_knee_length: number;
+  knee_ankle_length: number;
+  upper_thigh_circumference: number;
+  lower_thigh_circumference: number;
+  knee_circumference: number;
+  calf_circumference: number;
+  ankle_circumference: number;
+}
+
+export interface GeneratedAsset {
+  id: string;
+  kind: 'stl' | 'glb';
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+  sha256: string;
+  createdAt: string;
+}
+
+export interface FabricationJob {
+  id: string;
+  status: FabricationStatus;
+  progress: number;
+  measurements: BackSlabsMeasurements;
+  assets: GeneratedAsset[];
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+  patientLabel: string;
+  failureStage?: string;
+  stage: string;
+  startedAt?: string;
+  lastProgressAt?: string;
+  lastHeartbeatAt?: string;
+  leaseExpiresAt?: string;
+  workerState: 'healthy' | 'delayed' | 'recovering' | 'failed' | 'ready';
+  attemptNumber: number;
+  retry: {
+    eligible: boolean;
+    reason?: string;
+    nextAttempt?: number;
+  };
+  events: Array<{
+    type: 'retry_requested' | 'retry_queued' | 'attempt_started' | 'development_attempt_authorized' | 'stage_checkpoint' | 'stalled_detected' | 'stalled_requeued' | 'attempt_exhausted' | 'attempt_completed' | 'attempt_failed' | 'progress_updated';
+    status: FabricationStatus;
+    progress: number;
+    attempt: number;
+    stage?: string;
+    createdAt: string;
+  }>;
+  queue?: {
+    position: number;
+    jobsAhead: number;
+    workerSlotAvailable: boolean;
+    dispatching: boolean;
+    waitingSeconds: number;
+  };
+}
+
+export interface FabricationRetryResult {
+  job: FabricationJob;
+  duplicate: boolean;
+}
+
+export interface FabricationJobSummary {
+  id: string;
+  patientLabel: string;
+  status: FabricationStatus;
+  progress: number;
+  stlReady: boolean;
+  glbReady: boolean;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
 }
 
 // ─── TheraPay ─────────────────────────────────────────────────────────────────

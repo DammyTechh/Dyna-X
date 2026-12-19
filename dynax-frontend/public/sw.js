@@ -1,7 +1,7 @@
 /* DynaX service worker — install/offline support for the DynaX PWAs
    (DynaX, Pro, Care, Physio, DynaXcan) + web push notifications. */
 
-const CACHE = 'dynax-v2';
+const CACHE = 'dynax-__BUILD_TIME__';
 
 // Shell routes/assets kept available offline. Cached individually so one bad
 // entry can't fail the whole install (cache.addAll rejects wholesale).
@@ -51,6 +51,14 @@ self.addEventListener('activate', function (event) {
         );
       })
       .then(function () { return self.clients.claim(); })
+      .then(function () {
+        return self.clients.matchAll({ includeUncontrolled: true });
+      })
+      .then(function (clients) {
+        clients.forEach(function (client) {
+          client.postMessage({ type: 'SW_UPDATED' });
+        });
+      })
   );
 });
 

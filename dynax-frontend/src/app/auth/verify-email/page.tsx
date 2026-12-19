@@ -13,6 +13,8 @@ function VerifyEmailInner() {
   const router = useRouter();
   const params = useSearchParams();
   const email = params.get('email') || '';
+  const redirect = params.get('redirect');
+  const loginUrl = redirect ? `/auth/login?redirect=${encodeURIComponent(redirect)}` : '/auth/login';
 
   const { mutateAsync: verify, isPending } = useVerifyEmail();
   const { mutateAsync: resend, isPending: resending } = useResendVerification();
@@ -27,7 +29,7 @@ function VerifyEmailInner() {
     try {
       await verify({ email, code: c });
       toast.success('Email verified! You can now sign in.');
-      router.push('/auth/login');
+      router.push(loginUrl);
     } catch (err) {
       toast.error((err as Error).message || 'Invalid or expired code');
       setCode('');
@@ -85,7 +87,7 @@ function VerifyEmailInner() {
           </p>
           <p className="mt-2 text-sm text-slate-500">
             Already verified?{' '}
-            <Link href="/auth/login" className="font-medium text-dynax-blue hover:underline">Sign in</Link>
+            <Link href={loginUrl} className="font-medium text-dynax-blue hover:underline">Sign in</Link>
           </p>
         </div>
       </div>

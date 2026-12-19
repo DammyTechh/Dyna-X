@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient, UseQueryOptions } from '@tanstack/react-query';
-import { apiGet, apiPost, apiPatch, apiDelete, apiGetPaginated } from '@/lib/api';
+import { apiGet, apiPost, apiPostWithHeaders, apiPatch, apiDelete, apiGetPaginated } from '@/lib/api';
 import { authService } from '@/lib/auth';
+import { shouldPollFabricationJob } from '@/lib/fabricationJobs';
 import { useAuthStore } from '@/store/auth';
 import type {
   AuthResponse, ProfessionalProfile, PatientProfile, Appointment,
@@ -8,6 +9,7 @@ import type {
   Notification, AIConversation, AdminStats, User, PaginationParams,
   PaginatedResponse, DeviceMeasurement,
   RehabCreditPlan, RehabCreditPlanDetail, RehabSessionRelease, RehabPendingPayout,
+  BackSlabsMeasurements, FabricationJob, FabricationJobSummary, FabricationRetryResult,
 } from '@/types';
 
 // ─── Keys ─────────────────────────────────────────────────────────────────────
@@ -41,6 +43,7 @@ export const qk = {
   adminPatients: (p?: PaginationParams) => ['admin', 'patients', p],
   adminAnalytics: (period: string) => ['admin', 'analytics', period],
   adminAuditLogs: (p?: PaginationParams) => ['admin', 'audit-logs', p],
+  fabricationJobs: (p?: PaginationParams & { status?: string; patient_id?: string }) => ['fabrication', 'jobs', p],
 };
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -72,6 +75,16 @@ export const useResendVerification = () =>
   useMutation({
     mutationFn: (email: string) => authService.resendVerification(email),
   });
+
+export const useMarkTourSeen = () => {
+  const { user, setUser } = useAuthStore();
+  return useMutation({
+    mutationFn: () => authService.markTourSeen(),
+    onSuccess: () => {
+      if (user) setUser({ ...user, tour_seen_at: new Date().toISOString() });
+    },
+  });
+};
 
 export const useLogout = () => {
   const { clearAuth } = useAuthStore();
@@ -328,6 +341,49 @@ export const useCreateDeviceMeasurement = () => {
     mutationFn: (data: { patient_id: string; device_type: string; body_region: string; measurements: Record<string, unknown>; notes?: string; model_3d_url?: string; stl_file_url?: string }) =>
       apiPost<DeviceMeasurement>('/emr/devices', data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['emr', 'devices'] }),
+  });
+};
+
+export const useCreateBackSlabsJob = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { patient_id: string; measurements: BackSlabsMeasurements; notes?: string; idempotencyKey: string }) =>
+      apiPostWithHeaders<FabricationJob>('/fabrication/backslabs', {
+        patient_id: data.patient_id,
+        measurements: data.measurements,
+        notes: data.notes,
+      }, { 'X-Idempotency-Key': data.idempotencyKey }),
+    onSuccess: (job) => qc.setQueryData(['fabrication', 'job', job.id], job),
+  });
+};
+
+export const useFabricationJob = (jobId?: string) =>
+  useQuery<FabricationJob>({
+    queryKey: ['fabrication', 'job', jobId],
+    queryFn: () => apiGet<FabricationJob>(`/fabrication/jobs/${jobId}`),
+    enabled: Boolean(jobId),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return shouldPollFabricationJob(status) ? 3000 : false;
+    },
+  });
+
+export const useFabricationJobs = (params?: PaginationParams & { status?: string; patient_id?: string }) =>
+  useQuery<PaginatedResponse<FabricationJobSummary>>({
+    queryKey: qk.fabricationJobs(params),
+    queryFn: () => apiGetPaginated('/fabrication/jobs', params as Record<string, unknown>),
+    refetchInterval: (query) => query.state.data?.data.some((job) => job.status === 'queued' || job.status === 'processing') ? 5000 : false,
+  });
+
+export const useRetryFabricationJob = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobId, idempotencyKey }: { jobId: string; idempotencyKey: string }) =>
+      apiPostWithHeaders<FabricationRetryResult>(`/fabrication/jobs/${jobId}/retry`, {}, { 'X-Idempotency-Key': idempotencyKey }),
+    onSuccess: (result) => {
+      qc.setQueryData(['fabrication', 'job', result.job.id], result.job);
+      qc.invalidateQueries({ queryKey: ['fabrication', 'jobs'] });
+    },
   });
 };
 
@@ -638,9 +694,25 @@ export const useAdminAuditLogs = (params?: PaginationParams) =>
 export interface DeviceShare {
   id: string; device_id: string; token: string; permission: string; url?: string; created_at: string;
 }
-export interface DeviceComment {
-  id: string; device_id: string; author_id: string; author_name: string; author_role: string; content: string; created_at: string;
+// Optional spatial annotation — a point on the mesh (+ face normal) a
+// comment is pinned to. Undefined/omitted on plain text comments.
+export interface CommentPosition {
+  position_x: number; position_y: number; position_z: number;
+  normal_x?: number; normal_y?: number; normal_z?: number;
 }
+
+export type CommentStatus = 'open' | 'in_progress' | 'resolved';
+
+export interface DeviceComment extends Partial<CommentPosition> {
+  id: string; device_id: string; author_id: string; author_name: string; author_role: string; content: string; created_at: string;
+  parent_id?: string; resolved_at?: string; resolved_by?: string;
+  status: CommentStatus;
+  is_guest?: boolean;
+  guest_name?: string;
+  replies?: DeviceComment[];
+}
+
+export type AddCommentPayload = { content: string } & Partial<CommentPosition>;
 
 export const useDeviceComments = (deviceId?: string) =>
   useQuery({
@@ -652,37 +724,155 @@ export const useDeviceComments = (deviceId?: string) =>
 export const useAddDeviceComment = (deviceId?: string) => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (content: string) => apiPost<DeviceComment>(`/emr/devices/${deviceId}/comments`, { content }),
+    mutationFn: (payload: AddCommentPayload) => apiPost<DeviceComment>(`/emr/devices/${deviceId}/comments`, payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['device-comments', deviceId] }),
   });
 };
 
 export const useCreateDeviceShare = (deviceId?: string) =>
   useMutation({
-    mutationFn: (permission: string) => apiPost<DeviceShare>(`/emr/devices/${deviceId}/share`, { permission }),
+    mutationFn: ({ permission, allowGuestComments }: { permission: string; allowGuestComments?: boolean }) =>
+      apiPost<DeviceShare>(`/emr/devices/${deviceId}/share`, { permission, allow_guest_comments: !!allowGuestComments }),
   });
 
 // Variant that takes the device id at call time — needed when the device was
 // just created in the same handler (state hasn't re-rendered the hook yet).
 export const useCreateDeviceShareById = () =>
   useMutation({
-    mutationFn: ({ deviceId, permission }: { deviceId: string; permission: string }) =>
-      apiPost<DeviceShare>(`/emr/devices/${deviceId}/share`, { permission }),
+    mutationFn: ({ deviceId, permission, allowGuestComments }: { deviceId: string; permission: string; allowGuestComments?: boolean }) =>
+      apiPost<DeviceShare>(`/emr/devices/${deviceId}/share`, { permission, allow_guest_comments: !!allowGuestComments }),
   });
 
 export const useAddDeviceCommentById = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ deviceId, content }: { deviceId: string; content: string }) =>
-      apiPost<DeviceComment>(`/emr/devices/${deviceId}/comments`, { content }),
+    mutationFn: ({ deviceId, ...payload }: { deviceId: string } & AddCommentPayload) =>
+      apiPost<DeviceComment>(`/emr/devices/${deviceId}/comments`, payload),
     onSuccess: (_d, v) => qc.invalidateQueries({ queryKey: ['device-comments', v.deviceId] }),
+  });
+};
+
+// Deletes a comment (text or pinned annotation). Backend restricts this to
+// the comment's author or a clinician/admin role.
+export const useDeleteComment = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ deviceId, commentId }: { deviceId: string; commentId: string }) =>
+      apiDelete<null>(`/emr/devices/${deviceId}/comments/${commentId}`),
+    onSuccess: (_d, v) => qc.invalidateQueries({ queryKey: ['device-comments', v.deviceId] }),
+  });
+};
+
+export const useAddCommentReply = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ deviceId, commentId, content }: { deviceId: string; commentId: string; content: string }) =>
+      apiPost<DeviceComment>(`/emr/devices/${deviceId}/comments/${commentId}/replies`, { content }),
+    onSuccess: (_d, v) => qc.invalidateQueries({ queryKey: ['device-comments', v.deviceId] }),
+  });
+};
+
+export const useUpdateCommentStatus = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ deviceId, commentId, status }: { deviceId: string; commentId: string; status: CommentStatus }) =>
+      apiPatch<DeviceComment>(`/emr/devices/${deviceId}/comments/${commentId}/status`, { status }),
+    onSuccess: (_d, v) => qc.invalidateQueries({ queryKey: ['device-comments', v.deviceId] }),
+  });
+};
+
+export interface ActivityEvent { type: string; actor: string; detail: string; created_at: string }
+
+export const useDeviceActivity = (deviceId?: string) =>
+  useQuery({
+    queryKey: ['device-activity', deviceId],
+    queryFn: () => apiGet<ActivityEvent[]>(`/emr/devices/${deviceId}/activity`),
+    enabled: !!deviceId,
+  });
+
+export interface DeviceApproval {
+  id: string; device_id: string; approved_by: string; approved_by_name?: string; approved_at: string; notes?: string;
+}
+
+export const useDeviceApproval = (deviceId?: string) =>
+  useQuery({
+    queryKey: ['device-approval', deviceId],
+    queryFn: () => apiGet<DeviceApproval | null>(`/emr/devices/${deviceId}/approval`),
+    enabled: !!deviceId,
+  });
+
+export const useApproveDevice = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ deviceId, notes }: { deviceId: string; notes?: string }) =>
+      apiPost<DeviceApproval>(`/emr/devices/${deviceId}/approve`, { notes }),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ['device-approval', v.deviceId] });
+      qc.invalidateQueries({ queryKey: ['device-activity', v.deviceId] });
+    },
   });
 };
 
 export const useSharedDevice = (token?: string) =>
   useQuery({
     queryKey: ['shared-device', token],
-    queryFn: () => apiGet<{ device: Record<string, unknown>; permission: string }>(`/shared/${token}`),
+    queryFn: () => apiGet<{ device: Record<string, unknown>; permission: string; allow_guest_comments: boolean }>(`/shared/${token}`),
     enabled: !!token,
     retry: false,
+  });
+
+// ── Guest commenting ─────────────────────────────────────────────────────────
+// Public route (no JWT) — guest identity is passed in the payload, not a
+// bearer token. Lives outside /emr since the whole /emr group requires auth.
+
+export type GuestCommentPayload = { content: string; guest_name: string; guest_email: string };
+
+// Public comment thread for a share link (works for guests and signed-in
+// visitors alike — the backend gates by the share link's permission).
+export const useSharedComments = (token?: string, enabled = true) =>
+  useQuery({
+    queryKey: ['shared-comments', token],
+    queryFn: () => apiGet<DeviceComment[]>(`/shared/${token}/comments`),
+    enabled: !!token && enabled,
+  });
+
+export const useAddGuestComment = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ token, ...payload }: { token: string } & GuestCommentPayload) =>
+      apiPost<DeviceComment>(`/shared/${token}/comments`, payload),
+    onSuccess: (_d, v) => qc.invalidateQueries({ queryKey: ['shared-comments', v.token] }),
+  });
+};
+
+// ── Collaboration invitations ────────────────────────────────────────────────
+
+export interface CreateInvitationPayload { email: string; permission: string; message?: string }
+
+export const useCreateInvitation = () =>
+  useMutation({
+    mutationFn: ({ deviceId, ...payload }: { deviceId: string } & CreateInvitationPayload) =>
+      apiPost<{ invitation_id: string; expires_at: string }>(`/emr/devices/${deviceId}/invitations`, payload),
+  });
+
+export interface InvitationInfo {
+  invitation: {
+    id: string; device_id: string; email: string; permission: string;
+    accepted_at?: string | null; expires_at: string;
+  };
+  device: Record<string, unknown>;
+  inviter_name: string;
+}
+
+export const useInvitation = (token?: string) =>
+  useQuery({
+    queryKey: ['invitation', token],
+    queryFn: () => apiGet<InvitationInfo>(`/invitations/${token}`),
+    enabled: !!token,
+    retry: false,
+  });
+
+export const useAcceptInvitation = () =>
+  useMutation({
+    mutationFn: (token: string) => apiPost<DeviceShare>(`/invitations/${token}/accept`, {}),
   });

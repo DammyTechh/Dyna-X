@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard, Users, Calendar, FileText, MessageSquare,
   Bell, Settings, LogOut, ChevronLeft, ChevronRight,
   CreditCard, Bot, Activity, Shield, Menu, X,
-  ClipboardList, Scan, ScanLine, Heart, UserCheck, CalendarClock, HandCoins,
+  ClipboardList, Scan, ScanLine, Heart, UserCheck, CalendarClock, HandCoins, Boxes,
+  Monitor, ExternalLink,
 } from 'lucide-react';
 import { tokenStore } from '@/lib/api';
 import { authService } from '@/lib/auth';
@@ -16,6 +17,44 @@ import { Logo, LogoMark } from '@/components/brand/Logo';
 import { useUnreadCount } from '@/hooks/useApi';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { STUDIO_URL } from '@/lib/studio';
+
+/** Compact link to DynaX Studio, shown under the 3D Editor nav item. */
+function StudioCard({ collapsed }: { collapsed: boolean }) {
+  if (collapsed) {
+    return (
+      <a
+        href={STUDIO_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        title="Open DynaX Studio"
+        className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-all"
+      >
+        <Monitor className="w-5 h-5 flex-shrink-0" />
+      </a>
+    );
+  }
+  return (
+    <div className="mx-1 my-2 rounded-xl border border-slate-800 bg-slate-800/50 p-3">
+      <div className="flex items-center gap-2 text-sm font-semibold text-white">
+        <Monitor className="w-4 h-4 flex-shrink-0 text-blue-400" />
+        DynaX Studio
+      </div>
+      <p className="mt-1 text-xs leading-relaxed text-slate-400">
+        Desktop design suite for socket, orthosis and insole workflows. Works offline.
+      </p>
+      <a
+        href={STUDIO_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500 transition-colors"
+      >
+        Open DynaX Studio
+        <ExternalLink className="w-3.5 h-3.5" />
+      </a>
+    </div>
+  );
+}
 
 interface NavItem {
   label: string;
@@ -30,7 +69,7 @@ interface NavItem {
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const role = tokenStore.getRole() || 'patient';
+  const [role, setRole] = useState('patient');
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { data: unreadData } = useUnreadCount();
@@ -38,6 +77,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
 
   // Redirect if not authenticated
   useEffect(() => {
+    const storedRole = tokenStore.getRole();
+    if (storedRole) setRole(storedRole);
     if (!authService.isAuthenticated()) {
       router.replace('/auth/login');
     }
@@ -74,6 +115,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     ] : []),
     // 3D Editor — Prosthetists & Orthotists only
     ...(canAccessEditor(role) ? [
+      { label: 'Create a Device', href: '/dashboard/professional/devices/create', icon: Boxes },
       { label: '3D Scanner', href: '/scanner', icon: ScanLine, tour: 'nav-scanner' },
       { label: '3D Editor', href: '/editor', icon: Scan },
     ] : []),
@@ -147,8 +189,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           const isHome = item.href === getDashboardRoute(role);
           const isActive = pathname === item.href || (!isHome && pathname.startsWith(item.href + '/'));
           return (
+            <Fragment key={item.href}>
             <Link
-              key={item.href}
               href={item.href}
               data-tour={item.tour}
               onClick={() => setMobileOpen(false)}
@@ -171,6 +213,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                 </span>
               )}
             </Link>
+            {/* DynaX Studio sits under 3D Editor, which is already gated to P&O roles. */}
+            {item.href === '/editor' && canAccessEditor(role) && <StudioCard collapsed={collapsed} />}
+            </Fragment>
           );
         })}
       </nav>

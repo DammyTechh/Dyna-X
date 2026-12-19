@@ -33,7 +33,7 @@ function MessagesInner() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const { data: me } = useMe();
-  const myId = me?.user_id || tokenStore.getUserId() || '';
+  const myId = me?.id || tokenStore.getUserId() || '';
   const myRole = me?.role || tokenStore.getRole() || '';
   const isPatient = myRole === 'patient';
   const isAdmin = myRole === 'admin';

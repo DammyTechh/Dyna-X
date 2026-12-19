@@ -33,6 +33,7 @@ function RegisterInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const defaultRole = searchParams.get('role') || '';
+  const redirect = searchParams.get('redirect');
   const [showPwd, setShowPwd] = useState(false);
   const { mutateAsync: register, isPending } = useRegister();
 
@@ -47,7 +48,8 @@ function RegisterInner() {
     try {
       await register(data);
       toast.success('Account created! Check your email to verify.');
-      router.push(`/auth/verify-email?email=${encodeURIComponent(data.email)}`);
+      const verifyUrl = `/auth/verify-email?email=${encodeURIComponent(data.email)}`;
+      router.push(redirect ? `${verifyUrl}&redirect=${encodeURIComponent(redirect)}` : verifyUrl);
     } catch (err: unknown) {
       toast.error((err as Error).message || 'Registration failed');
     }
@@ -176,7 +178,10 @@ function RegisterInner() {
           <div className="mt-6 text-center">
             <p className="text-sm text-slate-500">
               Already have an account?{' '}
-              <Link href="/auth/login" className="text-blue-600 font-medium hover:underline">
+              <Link
+                href={redirect ? `/auth/login?redirect=${encodeURIComponent(redirect)}` : '/auth/login'}
+                className="text-blue-600 font-medium hover:underline"
+              >
                 Sign in
               </Link>
             </p>

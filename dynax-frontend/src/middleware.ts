@@ -30,7 +30,7 @@ const SUBDOMAIN_APPS: Record<
   'physio.dynax.app': {
     login: 'https://dynax.app/physiotherapy',
     allows: (role) => role === 'admin' || role === 'physiotherapist',
-    denyTo: 'https://dynax.app/auth/login',
+    denyTo: 'https://dynax.app/physiotherapy',
   },
 };
 
@@ -61,6 +61,13 @@ function loginUrlFor(pathname: string): string {
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  const hostname = (req.headers.get('host') || '').split(':')[0].toLowerCase();
+
+  // ── AI prototype: no auth wall yet (prototype phase) ────────────────────
+  if (hostname === 'ai.dynax.app') {
+    return NextResponse.next();
+  }
+
   const token = req.cookies.get(TOKEN_COOKIE)?.value;
   const role = req.cookies.get(ROLE_COOKIE)?.value;
   const subdomainApp = subdomainAppFor(req, pathname);

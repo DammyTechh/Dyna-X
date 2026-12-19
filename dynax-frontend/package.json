@@ -4,10 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/inject-sw-buildtime.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test:backslabs": "node --no-warnings --test --experimental-strip-types tests/backslabs-patient-state.test.ts tests/fabrication-job-persistence.test.ts tests/asset-blob.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
@@ -37,10 +39,13 @@
     "date-fns": "^3.6.0",
     "framer-motion": "^11.3.8",
     "js-cookie": "^3.0.5",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.8",
     "jwt-decode": "^4.0.0",
     "lucide-react": "^0.414.0",
     "next": "14.2.5",
     "next-themes": "^0.3.0",
+    "openscad-wasm": "0.0.4",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-hook-form": "^7.52.1",

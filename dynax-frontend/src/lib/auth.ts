@@ -21,7 +21,9 @@ export const authService = {
     tokenStore.clear();
   },
 
-  me: () => apiGet<{ user_id: string; email: string; role: string }>('/auth/me'),
+  me: () => apiGet<User>('/auth/me'),
+
+  markTourSeen: () => apiPost('/auth/tour-seen'),
 
   forgotPassword: (email: string) =>
     apiPost('/auth/forgot-password', { email }),

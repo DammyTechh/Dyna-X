@@ -3,7 +3,8 @@ import Cookies from 'js-cookie';
 import { jwtDecode } from 'jwt-decode';
 import { APIResponse, PaginatedResponse } from '@/types';
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+const BASE_URL = API_BASE_URL;
 
 // ─── Token Management ─────────────────────────────────────────────────────────
 
@@ -217,6 +218,17 @@ export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
   const { data } = await api.post<APIResponse<T>>(url, body);
   if (!data.success) throw new Error(data.error?.message || 'Request failed');
   return data.data as T;
+}
+
+export async function apiPostWithHeaders<T>(url: string, body: unknown, headers: Record<string, string>): Promise<T> {
+  const { data } = await api.post<APIResponse<T>>(url, body, { headers });
+  if (!data.success) throw new Error(data.error?.message || 'Request failed');
+  return data.data as T;
+}
+
+export async function apiDownload(url: string): Promise<Blob> {
+  const { data } = await api.get<Blob>(url, { responseType: 'blob' });
+  return data;
 }
 
 export async function apiPatch<T>(url: string, body?: unknown): Promise<T> {
