@@ -59,6 +59,7 @@ var workflowDevices = map[string]map[string]bool{
 	"prosthetic_cover": {"tt_cover": true, "tf_cover_two_part": true, "tf_cover_separate": true},
 	"insole":           {"insole": true},
 	"parasole":         {"insole_parametric": true},
+	"paraslab":         {"backslab": true},
 }
 
 // Creators workspace modes exist only for the Creator workflow (D5).
