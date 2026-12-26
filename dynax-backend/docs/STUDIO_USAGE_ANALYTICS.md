@@ -22,8 +22,8 @@ closed vocabularies re-validated here:
 
 | GA4 parameter | Meaning | Register in GA4 as |
 |---|---|---|
-| `studio_workflow` | creator, paraform, parafly_tt, parafly_afo, parafly_tlso, paramold_finger, paramold_mould, prosthetic_cover, insole, parasole | event-scoped custom dimension |
-| `studio_device` | custom, tf_socket_qtf, tt_socket, afo, tlso, finger_mold, liner_mould, tt_cover, tf_cover_two_part, tf_cover_separate, insole, insole_parametric | event-scoped custom dimension |
+| `studio_workflow` | creator, paraform, parafly_tt, parafly_afo, parafly_tlso, paramold_finger, paramold_mould, prosthetic_cover, insole, parasole, paraslab | event-scoped custom dimension |
+| `studio_device` | custom, tf_socket_qtf, tt_socket, afo, tlso, finger_mold, liner_mould, tt_cover, tf_cover_two_part, tf_cover_separate, insole, insole_parametric, backslab | event-scoped custom dimension |
 | `studio_workspace` | guided, advanced, freeform (Creator only), otherwise not_applicable | event-scoped custom dimension |
 | `export_format` | stl, obj | event-scoped custom dimension |
 | `software_version` | add-on version, e.g. 1.24.74 | event-scoped custom dimension |
